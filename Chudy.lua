@@ -3,7 +3,10 @@ local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
 local Workspace = game:GetService("Workspace")
+local PathfindingService = game:GetService("PathfindingService")
 local player = Players.LocalPlayer
+
+local MY_BASE_NAME = "zimek100912Base" -- Nazwa Twojej bazy w Workspace!
 
 local function getChar()
 	return player.Character or player.CharacterAdded:Wait()
@@ -62,7 +65,7 @@ end)
 local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1,0,0,40)
 title.BackgroundTransparency = 1
-title.Text = "Chudy Safe Tween"
+title.Text = "Chudy Safe Path"
 title.TextColor3 = Color3.fromRGB(255,255,255)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 22
@@ -75,7 +78,7 @@ infoLabel.BackgroundTransparency = 1
 infoLabel.TextColor3 = Color3.fromRGB(180,200,255)
 infoLabel.Font = Enum.Font.Gotham
 infoLabel.TextSize = 16
-infoLabel.Text = "Ustaw bazę, potem Tween!"
+infoLabel.Text = "Wybierz bazę startową i docelową!"
 infoLabel.Parent = frame
 
 local function createButton(text, yPos)
@@ -91,124 +94,137 @@ local function createButton(text, yPos)
 	return btn
 end
 
-local setBaseBtn = createButton("Set Base", 70)
-local speedTweenBtn = createButton("Speed Tween To Base", 120)
+local setStartBtn = createButton("Wybierz bazę startową", 70)
+local goToMyBaseBtn = createButton("Leć do mojej bazy", 120)
 
 circleBtn.MouseButton1Click:Connect(function()
 	frame.Visible = not frame.Visible
 end)
 
--- Base CFrame
-local baseCFrame = nil
+-- Global CFrames
+local startBase = nil -- CFrame startowej bazy
 
-setBaseBtn.MouseButton1Click:Connect(function()
+-- Wybierz bazę innego gracza jako startową (najbliższy gracz, inny niż Ty)
+setStartBtn.MouseButton1Click:Connect(function()
 	local hrp = getHRP()
 	if hrp then
-		-- Find ground below player
-		local ray = Ray.new(hrp.Position + Vector3.new(0,5,0), Vector3.new(0,-100,0))
-		local hit, pos = Workspace:FindPartOnRay(ray, getChar())
-		if hit then
-			baseCFrame = CFrame.new(pos + Vector3.new(0, 3, 0)) -- 3 stud powyżej podłoża
-			setBaseBtn.Text = "Base Set!"
-			infoLabel.Text = "Baza ustawiona na podłożu: "..hit.Name
-			task.wait(1)
-		else
-			setBaseBtn.Text = "Brak podłoża!"
-			infoLabel.Text = "Nie wykryto podłoża pod tobą!"
-			task.wait(1)
+		local closestBase = nil
+		local minDist = math.huge
+		for _,plr in pairs(Players:GetPlayers()) do
+			if plr ~= player then
+				local baseObj = Workspace:FindFirstChild(plr.Name.."Base")
+				if baseObj and baseObj:IsA("BasePart") then
+					local dist = (hrp.Position - baseObj.Position).Magnitude
+					if dist < minDist then
+						minDist = dist
+						closestBase = baseObj
+					end
+				end
+			end
 		end
-		setBaseBtn.Text = "Set Base"
+		if closestBase then
+			startBase = closestBase
+			setStartBtn.Text = "Start: "..closestBase.Name
+			infoLabel.Text = "Wybrano bazę: "..closestBase.Name
+		else
+			setStartBtn.Text = "Brak innych baz!"
+			infoLabel.Text = "Nie znaleziono baz innych graczy!"
+		end
+		task.wait(1)
+		setStartBtn.Text = "Wybierz bazę startową"
 	else
-		setBaseBtn.Text = "Brak HRP!"
+		setStartBtn.Text = "Brak HRP!"
 		infoLabel.Text = "Nie znaleziono postaci!"
 		task.wait(1)
-		setBaseBtn.Text = "Set Base"
+		setStartBtn.Text = "Wybierz bazę startową"
 	end
 end)
 
--- Funkcja sprawdzania solidności podłoża (przed tweenem)
-local function isSolidGround(cf)
-	local ray = Ray.new(cf.p, Vector3.new(0,-10,0))
-	local hit, pos = Workspace:FindPartOnRay(ray, getChar())
-	if hit and hit.CanCollide and hit.Transparency < 0.9 then
-		return pos, hit
+-- Pathfinding logic
+local pathConnection = nil
+local moving = false
+
+local function stopPath()
+	if pathConnection then
+		pathConnection:Disconnect()
+		pathConnection = nil
 	end
-	return nil, nil
+	moving = false
 end
 
--- Tween logic
-local activeTween = nil
-local tweening = false
-
-local function safeTweenToBase(targetCFrame)
+local function moveToMyBase()
 	local hrp = getHRP()
 	local humanoid = getHumanoid()
-
 	if not hrp or not humanoid or humanoid.Health <= 0 then
 		infoLabel.Text = "Brak postaci lub martwy!"
 		return
 	end
-
-	local pos, ground = isSolidGround(targetCFrame)
-	if not pos then
-		infoLabel.Text = "Brak solidnego podłoża pod bazą!"
+	if not startBase then
+		infoLabel.Text = "Najpierw wybierz bazę startową!"
+		return
+	end
+	local myBaseObj = Workspace:FindFirstChild(MY_BASE_NAME)
+	if not myBaseObj or not myBaseObj:IsA("BasePart") then
+		infoLabel.Text = "Nie znaleziono Twojej bazy!"
 		return
 	end
 
-	local goalCF = CFrame.new(pos + Vector3.new(0, 3, 0))
-	local distance = (hrp.Position - goalCF.p).Magnitude
-	if distance < 2 then
-		infoLabel.Text = "Już jesteś w bazie!"
+	infoLabel.Text = "Wyznaczam ścieżkę..."
+	local path = PathfindingService:CreatePath({
+		AgentRadius = 2,
+		AgentHeight = 5,
+		AgentCanJump = true,
+		AgentJumpHeight = 10,
+		AgentMaxSlope = 45,
+	})
+	path:ComputeAsync(startBase.Position, myBaseObj.Position)
+
+	if path.Status ~= Enum.PathStatus.Complete then
+		infoLabel.Text = "Nie można wyznaczyć ścieżki!"
 		return
 	end
 
-	local tweenTime = math.clamp(distance/25, 1, 8)
-	local tweenInfo = TweenInfo.new(tweenTime, Enum.EasingStyle.Linear)
-	local tween = TweenService:Create(hrp, tweenInfo, {CFrame = goalCF})
+	infoLabel.Text = "Poruszam się do Twojej bazy..."
+	moving = true
 
-	activeTween = tween
-	tweening = true
-	infoLabel.Text = "Tweening... ("..ground.Name..")"
+	-- Poruszaj się po punktach ścieżki
+	local waypoints = path:GetWaypoints()
+	local current = 1
 
-	-- Zatrzymaj tween jeśli gracz zginie
-	local diedConn
-	diedConn = humanoid.Died:Connect(function()
-		if activeTween then activeTween:Cancel() end
-		infoLabel.Text = "Zginąłeś! Tween przerwany."
-		tweening = false
-		if diedConn then diedConn:Disconnect() end
+	stopPath()
+	pathConnection = RunService.Heartbeat:Connect(function()
+		if not moving then return end
+		if humanoid.Health <= 0 then
+			stopPath()
+			infoLabel.Text = "Zginąłeś!"
+			return
+		end
+		if current > #waypoints then
+			stopPath()
+			infoLabel.Text = "Dotarłeś do bazy!"
+			return
+		end
+		local wp = waypoints[current]
+		local goal = wp.Position + Vector3.new(0,3,0)
+		hrp.CFrame = CFrame.new(goal)
+		if (hrp.Position - goal).Magnitude < 2 then
+			current = current + 1
+		end
 	end)
-
-	tween.Completed:Connect(function()
-		infoLabel.Text = "Dotarto do bazy!"
-		tweening = false
-		if diedConn then diedConn:Disconnect() end
-	end)
-
-	tween:Play()
 end
 
--- Button logic
-speedTweenBtn.MouseButton1Click:Connect(function()
-	if tweening then
-		infoLabel.Text = "Już trwa Tween!"
+goToMyBaseBtn.MouseButton1Click:Connect(function()
+	if moving then
+		infoLabel.Text = "Już trwa ruch!"
 		return
 	end
-	if not baseCFrame then
-		infoLabel.Text = "Ustaw najpierw bazę!"
-		return
-	end
-	safeTweenToBase(baseCFrame)
+	moveToMyBase()
 end)
 
--- Restart obsługi po respawnie postaci
 player.CharacterAdded:Connect(function()
 	infoLabel.Text = "Postać zrespawnowana!"
-	activeTween = nil
-	tweening = false
+	stopPath()
 end)
 
--- Dodatkowe zabezpieczenie przed zniknięciem GUI
 screenGui.Parent = player:WaitForChild("PlayerGui")
-
-infoLabel.Text = "Ustaw bazę, potem Tween!"
+infoLabel.Text = "Wybierz bazę startową i docelową!"
