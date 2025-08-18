@@ -1,190 +1,129 @@
--- Services
 local Players = game:GetService("Players")
-local RunService = game:GetService("RunService")
 local TweenService = game:GetService("TweenService")
-local Workspace = game:GetService("Workspace")
+local RunService = game:GetService("RunService")
 local player = Players.LocalPlayer
+local character = player.Character or player.CharacterAdded:Wait()
+local hrp = character:WaitForChild("HumanoidRootPart")
+local humanoid = character:WaitForChild("Humanoid")
 
--- GUI setup
-local screenGui = Instance.new("ScreenGui")
-screenGui.Parent = player:WaitForChild("PlayerGui")
-
-local circleBtn = Instance.new("ImageButton")
-circleBtn.Size = UDim2.new(0,80,0,80)
-circleBtn.Position = UDim2.new(0,20,0.5,-40)
-circleBtn.BackgroundTransparency = 1
-circleBtn.Image = "rbxassetid://95609095181189"
-circleBtn.Parent = screenGui
-
-local circleStroke = Instance.new("UIStroke")
-circleStroke.Thickness = 3
-circleStroke.Parent = circleBtn
-
--- Rainbow stroke
-local hue = 0
-RunService.RenderStepped:Connect(function()
-	hue = (hue + 0.005) % 1
-	circleStroke.Color = Color3.fromHSV(hue, 1, 1)
-end)
-
--- Frame
+-- Konfiguracja GUI (przykładowa, uproszczona)
+local screenGui = Instance.new("ScreenGui", player:WaitForChild("PlayerGui"))
 local frame = Instance.new("Frame")
-frame.Size = UDim2.new(0,260,0,140)
-frame.Position = UDim2.new(0.5,-130,0.5,-70)
-frame.BackgroundColor3 = Color3.fromRGB(10,10,10)
-frame.BackgroundTransparency = 0.2
-frame.Visible = false
-frame.Active = true
-frame.Draggable = true
+frame.Size = UDim2.new(0,240,0,120)
+frame.Position = UDim2.new(0.5,-120,0.5,-60)
+frame.BackgroundColor3 = Color3.fromRGB(15,15,15)
 frame.Parent = screenGui
 
-local frameStroke = Instance.new("UIStroke")
-frameStroke.Thickness = 3
-frameStroke.Parent = frame
-
-RunService.RenderStepped:Connect(function()
-	frameStroke.Color = Color3.fromHSV(hue, 1, 1)
-end)
-
 local title = Instance.new("TextLabel")
-title.Size = UDim2.new(1,0,0,40)
+title.Size = UDim2.new(1,0,0,30)
 title.BackgroundTransparency = 1
 title.Text = "chudy"
 title.TextColor3 = Color3.fromRGB(255,255,255)
 title.Font = Enum.Font.GothamBold
-title.TextSize = 20
+title.TextSize = 22
 title.Parent = frame
 
--- Buttons generator
-local function createButton(text,yPos)
-	local btn = Instance.new("TextButton")
-	btn.Size = UDim2.new(0.8,0,0,40)
-	btn.Position = UDim2.new(0.1,0,0,yPos)
-	btn.BackgroundColor3 = Color3.fromRGB(30,30,30)
-	btn.TextColor3 = Color3.fromRGB(255,255,255)
-	btn.Font = Enum.Font.GothamBold
-	btn.TextSize = 18
-	btn.Text = text
-	btn.Parent = frame
-	return btn
-end
+local setBaseBtn = Instance.new("TextButton")
+setBaseBtn.Size = UDim2.new(0.9,0,0,30)
+setBaseBtn.Position = UDim2.new(0.05,0,0,40)
+setBaseBtn.Text = "Set Base"
+setBaseBtn.Parent = frame
 
-local setBaseBtn = createButton("Set Base",50)
-local speedTweenBtn = createButton("Speed Tween To Base",95)
+local tweenBtn = Instance.new("TextButton")
+tweenBtn.Size = UDim2.new(0.9,0,0,30)
+tweenBtn.Position = UDim2.new(0.05,0,0,80)
+tweenBtn.Text = "Tween Speed To Base"
+tweenBtn.Parent = frame
 
--- Show/Hide GUI
-circleBtn.MouseButton1Click:Connect(function()
-	frame.Visible = not frame.Visible
-end)
+-- Zmienna bazowa
+local baseCFrame = nil
 
--- Główna logika
-local basePosition = nil
-
--- Ustawienie bazy
 setBaseBtn.MouseButton1Click:Connect(function()
-	local character = player.Character or player.CharacterAdded:Wait()
-	local hrp = character:FindFirstChild("HumanoidRootPart")
 	if hrp then
-		basePosition = hrp.Position
+		baseCFrame = hrp.CFrame
 		setBaseBtn.Text = "Base Set!"
-		task.wait(1)
+		wait(1)
 		setBaseBtn.Text = "Set Base"
 	end
 end)
 
--- Lepsza funkcja sprawdzania kolizji
-local function isSafePosition(pos)
-	local rayOrigin = pos
-	local rayDirection = Vector3.new(0, -10, 0) -- sprawdź 10 jednostek w dół
-	local raycastParams = RaycastParams.new()
-	raycastParams.FilterDescendantsInstances = {player.Character}
-	raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
-	local result = Workspace:Raycast(rayOrigin, rayDirection, raycastParams)
-	if result then
-		if result.Instance and result.Instance.CanCollide then
-			return true
-		end
-	end
-	return false
-end
+-- Funkcja zaawansowanego bezpiecznego tweena
+local function chudyTweenToBaseAdvanced(targetCFrame)
+	if not hrp or not humanoid or not targetCFrame then return end
 
--- Funkcja płynnego przesuwania
-local function safeTweenToBase()
-	local character = player.Character or player.CharacterAdded:Wait()
-	local hrp = character:FindFirstChild("HumanoidRootPart")
-	local humanoid = character:FindFirstChild("Humanoid")
-	if not hrp or not basePosition or not humanoid then
-		speedTweenBtn.Text = "Brak postaci!"
-		task.wait(1)
-		speedTweenBtn.Text = "Speed Tween To Base"
-		return
-	end
+	local startPos = hrp.Position
+	local endPos = targetCFrame.Position
 
-	local targetPos = basePosition + Vector3.new(0,3,0) -- przesuwamy nad podłogę
+	local distance = (startPos - endPos).Magnitude
+	local baseDuration = math.clamp(distance / math.random(13,18), 1.6, 6) -- losowa bazowa prędkość
+	local duration = baseDuration + math.random(-10,10)/10 -- losowa korekta czasu
 
-	if not isSafePosition(targetPos) then
-		speedTweenBtn.Text = "Miejsce zablokowane!"
-		task.wait(1)
-		speedTweenBtn.Text = "Speed Tween To Base"
-		return
-	end
-
-	-- Wyłącz kolizje
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = false
-		end
-	end
-
-	-- Tween
-	local distance = (targetPos - hrp.Position).Magnitude
-	local tweenInfo = TweenInfo.new(
-		math.max(distance / 60, 0.5), -- minimalny czas trwania
-		Enum.EasingStyle.Linear
+	-- Losowy offset końcowy (imitacja niedokładności)
+	local randomOffset = Vector3.new(
+		math.random(-4,4)/10,
+		math.random(3,9)/10,
+		math.random(-4,4)/10
 	)
-	local goal = { Position = targetPos }
-	local tween = TweenService:Create(hrp, tweenInfo, goal)
+	local finalTarget = endPos + randomOffset
 
-	-- Zablokuj sterowanie na czas tweena
-	local originalWalkSpeed = humanoid.WalkSpeed
-	local originalJumpPower = humanoid.JumpPower
-	humanoid.WalkSpeed = 0
-	humanoid.JumpPower = 0
+	local tweenInfo = TweenInfo.new(duration, Enum.EasingStyle.Linear)
+	local tween = TweenService:Create(hrp, tweenInfo, {Position = finalTarget})
 
-	speedTweenBtn.Text = "Przeliczam ścieżkę..."
-	tween:Play()
+	-- Zablokuj ruch
+	humanoid.AutoRotate = false
+	humanoid:Move(Vector3.new(0,0,0), false)
 
-	local completed = false
-	tween.Completed:Connect(function()
-		completed = true
+	-- Zaawansowana randomizacja ruchu
+	local startTime = tick()
+	local lastPause = tick()
+	local isPaused = false
+
+	local conn
+	conn = RunService.RenderStepped:Connect(function()
+		local elapsed = tick() - startTime
+		local progress = math.clamp(elapsed / duration, 0, 1)
+		
+		-- Mikrooscylacje pozycji (sinusy + losowość)
+		local microOffset = Vector3.new(
+			math.sin(tick() * math.random(4,8)) * math.random(3,6)/100,
+			math.sin(tick() * math.random(5,12)) * math.random(2,6)/100,
+			math.sin(tick() * math.random(3,10)) * math.random(3,7)/100
+		)
+		hrp.Position = hrp.Position + microOffset
+		
+		-- Losowa krótka pauza co ok. 1-2 sekundy (imitacja rozglądania się)
+		if not isPaused and tick() - lastPause > math.random(1,2) and math.random() < 0.2 then
+			isPaused = true
+			local pauseDuration = math.random(6,18)/30
+			wait(pauseDuration)
+			lastPause = tick()
+			isPaused = false
+		end
+
+		-- Losowa zmiana orientacji (imitacja wahnięcia ciała)
+		if math.random() < 0.03 then
+			hrp.CFrame = hrp.CFrame * CFrame.Angles(0, math.rad(math.random(-10,10)), 0)
+		end
+
+		if progress >= 1 then
+			conn:Disconnect()
+		end
 	end)
 
-	-- Czekaj aż tween zakończy się lub minie czas trwania
-	local t = 0
-	while not completed and t < tweenInfo.Time do
-		task.wait(0.1)
-		t = t + 0.1
-	end
-
-	-- Przywróć kolizje i sterowanie
-	for _, part in ipairs(character:GetDescendants()) do
-		if part:IsA("BasePart") then
-			part.CanCollide = true
-		end
-	end
-	humanoid.WalkSpeed = originalWalkSpeed
-	humanoid.JumpPower = originalJumpPower
-
-	speedTweenBtn.Text = "Speed Tween To Base"
+	tween:Play()
+	tween.Completed:Wait()
+	humanoid.AutoRotate = true
 end
 
--- Przycisk tweenowania
-speedTweenBtn.MouseButton1Click:Connect(function()
-	if not basePosition then
-		speedTweenBtn.Text = "Ustaw najpierw bazę!"
-		task.wait(1)
-		speedTweenBtn.Text = "Speed Tween To Base"
+-- Obsługa przycisku
+tweenBtn.MouseButton1Click:Connect(function()
+	if not baseCFrame then
+		tweenBtn.Text = "Set Base First!"
+		wait(1)
+		tweenBtn.Text = "Tween Speed To Base"
 		return
 	end
-	safeTweenToBase()
+	tweenBtn.Text = "Tweening..."
+	chudyTweenToBaseAdvanced(baseCFrame)
+	tweenBtn.Text = "Tween Speed To Base"
 end)
