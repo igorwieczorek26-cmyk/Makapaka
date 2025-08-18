@@ -2,7 +2,7 @@
 local Players = game:GetService("Players")
 local RunService = game:GetService("RunService")
 local Workspace = game:GetService("Workspace")
-local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
 local player = Players.LocalPlayer
 local character = player.Character or player.CharacterAdded:Wait()
 local hrp = character:WaitForChild("HumanoidRootPart")
@@ -91,7 +91,52 @@ setBaseBtn.MouseButton1Click:Connect(function()
 	end
 end)
 
--- Tween with wall avoidance
+-- Pathfinding movement (no noclip)
+local function moveToBase(targetPos)
+	if not humanoid or humanoid.Health <= 0 then return end
+
+	-- Pathfinding
+	local path = PathfindingService:CreatePath({
+		AgentRadius = 2,
+		AgentHeight = 5,
+		AgentCanJump = true,
+		AgentJumpHeight = humanoid.JumpHeight,
+		AgentMaxSlope = humanoid.MaxSlope,
+		WaypointSpacing = 3,
+		CollisionGroupName = "Default",
+		-- filter character so you don't pathfind to yourself
+	})
+	path:ComputeAsync(hrp.Position, targetPos)
+
+	if path.Status ~= Enum.PathStatus.Success then
+		speedTweenBtn.Text = "Path failed"
+		task.wait(1)
+		speedTweenBtn.Text = "Speed Tween To Base"
+		return
+	end
+
+	speedTweenBtn.Text = "Moving..."
+	local blockedConnection
+	blockedConnection = path.Blocked:Connect(function(blockedIdx)
+		speedTweenBtn.Text = "Obstacle!"
+		task.wait(1)
+		speedTweenBtn.Text = "Speed Tween To Base"
+		path:Destroy()
+		if blockedConnection then blockedConnection:Disconnect() end
+	end)
+
+	for _, waypoint in ipairs(path:GetWaypoints()) do
+		if humanoid.Health <= 0 then break end
+		humanoid:MoveTo(waypoint.Position)
+		humanoid.MoveToFinished:Wait()
+	end
+
+	speedTweenBtn.Text = "Speed Tween To Base"
+	path:Destroy()
+	if blockedConnection then blockedConnection:Disconnect() end
+end
+
+-- Button logic
 speedTweenBtn.MouseButton1Click:Connect(function()
 	if not baseCFrame then
 		speedTweenBtn.Text = "Set Base First!"
@@ -100,39 +145,6 @@ speedTweenBtn.MouseButton1Click:Connect(function()
 		return
 	end
 
-	speedTweenBtn.Text = "Tweening..."
-
-	local tweenSpeed = 185
-	local reached = false
-	while hrp and baseCFrame and not reached do
-		local currentPos = hrp.Position
-		local targetPos = baseCFrame.Position + Vector3.new(0,5,0)
-		local direction = (targetPos - currentPos)
-		if direction.Magnitude < 2 then 
-			reached = true
-			break 
-		end
-
-		local unitDir = direction.Unit
-		local stepSize = tweenSpeed * 0.03 -- krok na frame (przy wait(0.03))
-		-- Raycast do przodu
-		local rayOrigin = currentPos
-		local rayDirection = unitDir * (stepSize + 3)
-		local raycastParams = RaycastParams.new()
-		raycastParams.FilterDescendantsInstances = {character}
-		raycastParams.FilterType = Enum.RaycastFilterType.Blacklist
-		local rayResult = Workspace:Raycast(rayOrigin, rayDirection, raycastParams)
-
-		if rayResult and rayResult.Instance then
-			-- Proste ominięcie przeszkody: drobny offset w bok
-			local sideOffset = Vector3.new(-unitDir.Z,0,unitDir.X) * 3
-			hrp.CFrame = CFrame.new(currentPos + unitDir * (stepSize/2) + sideOffset)
-		else
-			hrp.CFrame = CFrame.new(currentPos + unitDir * stepSize)
-		end
-
-		task.wait(0.03)
-	end
-
-	speedTweenBtn.Text = "Speed Tween To Base"
+	local target = baseCFrame.Position + Vector3.new(0,5,0)
+	moveToBase(target)
 end)
